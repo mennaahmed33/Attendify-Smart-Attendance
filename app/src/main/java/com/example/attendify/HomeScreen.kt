@@ -31,6 +31,11 @@ private val HomeGray = Color(0xFF626978)
 @Composable
 fun HomeScreen() {
     var selectedTab by remember { mutableIntStateOf(0) }
+    var showReports by remember { mutableStateOf(false) }
+    if (showReports) {
+        ReportsScreen(onBackClick = { showReports = false })
+        return
+    }
 
     var studentName by remember { mutableStateOf("Student") }
     var studentId by remember { mutableStateOf("") }
@@ -252,6 +257,12 @@ fun HomeScreen() {
                     Icon(Icons.Default.Person, contentDescription = "Profile")
                 },
                 label = { Text("Profile") }
+            )
+            NavigationBarItem(
+                selected = false,
+                onClick = { showReports = true },
+                icon = { Text("📊") },
+                label = { Text("Reports") }
             )
         }
     }
