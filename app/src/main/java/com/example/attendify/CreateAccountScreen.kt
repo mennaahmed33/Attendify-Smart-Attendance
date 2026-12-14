@@ -28,7 +28,7 @@ private val FieldBorder = Color(0xFFE1E4E9)
 fun CreateAccountScreen(
     onBackClick: () -> Unit = {},
     onSignInClick: () -> Unit = {},
-    onCreateAccountClick: () -> Unit = {}
+    onCreateAccountClick: (String, String, String, String, String) -> Unit = { _, _, _, _, _ -> }
 ) {
     var fullName by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
@@ -209,7 +209,15 @@ fun CreateAccountScreen(
 
             // Create Account Button
             Button(
-                onClick = onCreateAccountClick,
+                onClick = {
+                    onCreateAccountClick(
+                        fullName,
+                        email,
+                        studentId,
+                        password,
+                        confirmPassword
+                    )
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp),

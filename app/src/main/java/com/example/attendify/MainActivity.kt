@@ -27,12 +27,18 @@ import androidx.compose.ui.unit.sp
 import com.example.attendify.ui.theme.AttendifyTheme
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
-
+import android.widget.Toast
+import com.google.firebase.auth.FirebaseAuth
+import android.util.Patterns
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FieldValue
 
 private val Navy = Color(0xFF10294F)
 private val Background = Color(0xFFFCFCFD)
 private val GrayText = Color(0xFF626978)
 private val BorderGray = Color(0xFFE1E5EB)
+
+
 
 
 class MainActivity : ComponentActivity() {
@@ -45,13 +51,76 @@ class MainActivity : ComponentActivity() {
                     mutableStateOf("login")
                 }
 
+                val auth = remember {
+                    FirebaseAuth.getInstance()
+                }
+
+                val db = remember {
+                    FirebaseFirestore.getInstance()
+                }
+
                 when (currentScreen) {
+
                     "login" -> LoginScreen(
                         onCreateAccountClick = {
                             currentScreen = "create"
                         },
-                        onLoginClick = {
-                            currentScreen = "home"
+                        onLoginClick = { email, password ->
+                            if (email.isBlank() || password.isBlank()) {
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    "Please enter email and password",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            } else {
+                                auth.signInWithEmailAndPassword(
+                                    email.trim(),
+                                    password
+                                ).addOnCompleteListener { task ->
+                                    if (task.isSuccessful) {
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            "Login successful",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+
+                                        currentScreen = "home"
+                                    } else {
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            task.exception?.localizedMessage
+                                                ?: "Login failed",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
+                            }
+                        },
+                        onForgotPasswordClick = { email ->
+                            if (email.isBlank()) {
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    "Enter your email first",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            } else {
+                                auth.sendPasswordResetEmail(email.trim())
+                                    .addOnCompleteListener { task ->
+                                        val message =
+                                            if (task.isSuccessful) {
+                                                "Password reset email sent"
+                                            } else {
+                                                task.exception?.localizedMessage
+                                                    ?: "Could not send reset email"
+                                            }
+
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            message,
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                            }
                         }
                     )
 
@@ -61,6 +130,100 @@ class MainActivity : ComponentActivity() {
                         },
                         onSignInClick = {
                             currentScreen = "login"
+                        },
+                        onCreateAccountClick = {
+                                fullName,
+                                email,
+                                studentId,
+                                password,
+                                confirmPassword ->
+
+                            when {
+                                fullName.isBlank() ||
+                                        email.isBlank() ||
+                                        studentId.isBlank() ||
+                                        password.isBlank() ||
+                                        confirmPassword.isBlank() -> {
+
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        "Please fill in all fields",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+
+                                !Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches() -> {
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        "Please enter a valid email",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+
+                                password.length < 6 -> {
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        "Password must be at least 6 characters",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+
+                                password != confirmPassword -> {
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        "Passwords do not match",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+
+                                else -> {
+                                    auth.createUserWithEmailAndPassword(
+                                        email.trim(),
+                                        password
+                                    ).addOnCompleteListener { task ->
+
+                                        if (task.isSuccessful) {
+                                            val userId = auth.currentUser?.uid
+
+                                            if (userId != null) {
+                                                val userData = hashMapOf(
+                                                    "fullName" to fullName.trim(),
+                                                    "email" to email.trim(),
+                                                    "studentId" to studentId.trim(),
+                                                    "createdAt" to FieldValue.serverTimestamp()
+                                                )
+
+                                                db.collection("users")
+                                                    .document(userId)
+                                                    .set(userData)
+                                                    .addOnSuccessListener {
+                                                        Toast.makeText(
+                                                            this@MainActivity,
+                                                            "Account created successfully",
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+
+                                                        currentScreen = "home"
+                                                    }
+                                                    .addOnFailureListener { error ->
+                                                        Toast.makeText(
+                                                            this@MainActivity,
+                                                            "Account created, but profile save failed: ${error.localizedMessage}",
+                                                            Toast.LENGTH_LONG
+                                                        ).show()
+                                                    }
+                                            }
+                                        } else {
+                                            Toast.makeText(
+                                                this@MainActivity,
+                                                task.exception?.localizedMessage
+                                                    ?: "Account creation failed",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                    }
+                                }
+                            }
                         }
                     )
 
@@ -75,7 +238,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun LoginScreen(
     onCreateAccountClick: () -> Unit = {},
-    onLoginClick: () -> Unit
+    onLoginClick: (String, String) -> Unit,
+    onForgotPasswordClick: (String) -> Unit = {}
 ) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -156,6 +320,7 @@ fun LoginScreen(
             // Password
             OutlinedTextField(
                 value = password,
+
                 onValueChange = { password = it },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -205,11 +370,9 @@ fun LoginScreen(
                 contentAlignment = Alignment.CenterEnd
             ) {
                 TextButton(
-                    onClick = {},
-                    contentPadding = PaddingValues(
-                        horizontal = 0.dp,
-                        vertical = 2.dp
-                    )
+                    onClick = {
+                        onForgotPasswordClick(email)
+                    },
                 ) {
                     Text(
                         text = "Forgot Password?",
@@ -224,7 +387,9 @@ fun LoginScreen(
 
             // Sign In
             Button(
-                onClick = onLoginClick,
+                onClick = {
+                    onLoginClick(email, password)
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp),

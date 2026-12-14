@@ -20,6 +20,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import android.util.Log
 
 private val HomeNavy = Color(0xFF10294F)
 private val HomeBackground = Color(0xFFFCFCFD)
@@ -28,7 +31,48 @@ private val HomeGray = Color(0xFF626978)
 @Composable
 fun HomeScreen() {
     var selectedTab by remember { mutableIntStateOf(0) }
+    var showReports by remember { mutableStateOf(false) }
+    if (showReports) {
+        ReportsScreen(onBackClick = { showReports = false })
+        return
+    }
 
+    var studentName by remember { mutableStateOf("Student") }
+    var studentId by remember { mutableStateOf("") }
+    var currentEmail by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        val currentUser = FirebaseAuth.getInstance().currentUser
+        currentEmail = currentUser?.email ?: "No logged-in email"
+
+        if (currentUser == null) {
+            Log.e("AttendifyHome", "No logged-in user")
+        } else {
+            val userId = currentUser.uid
+
+            Log.d("AttendifyHome", "User UID: $userId")
+
+            FirebaseFirestore.getInstance()
+                .collection("users")
+                .document(userId)
+                .get()
+                .addOnSuccessListener { document ->
+
+                    Log.d("AttendifyHome", "Document exists: ${document.exists()}")
+                    Log.d("AttendifyHome", "Document data: ${document.data}")
+
+                    if (document.exists()) {
+                        studentName = document.getString("fullName") ?: "Student"
+                        studentId = document.getString("studentId") ?: ""
+
+                        Log.d("AttendifyHome", "Name: $studentName")
+                    }
+                }
+                .addOnFailureListener { error ->
+                    Log.e("AttendifyHome", "Firestore error", error)
+                }
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -43,10 +87,15 @@ fun HomeScreen() {
             Spacer(modifier = Modifier.height(28.dp))
 
             Text(
-                text = "Hello, Student!",
+                text = "Hello, $studentName!",
                 fontSize = 35.sp,
                 fontWeight = FontWeight.Bold,
                 color = HomeNavy
+            )
+            Text(
+                text = "Login Email: $currentEmail",
+                fontSize = 14.sp,
+                color = HomeGray
             )
 
             Spacer(modifier = Modifier.height(6.dp))
@@ -56,6 +105,15 @@ fun HomeScreen() {
                 fontSize = 24.sp,
                 color = HomeGray
             )
+            if (studentId.isNotBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Text(
+                    text = "Student ID: $studentId",
+                    fontSize = 14.sp,
+                    color = HomeGray
+                )
+            }
 
             Spacer(modifier = Modifier.height(26.dp))
 
@@ -199,6 +257,12 @@ fun HomeScreen() {
                     Icon(Icons.Default.Person, contentDescription = "Profile")
                 },
                 label = { Text("Profile") }
+            )
+            NavigationBarItem(
+                selected = false,
+                onClick = { showReports = true },
+                icon = { Text("📊") },
+                label = { Text("Reports") }
             )
         }
     }
