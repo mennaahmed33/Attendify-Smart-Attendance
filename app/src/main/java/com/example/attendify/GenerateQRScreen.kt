@@ -1,17 +1,10 @@
+
 package com.example.attendify
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -19,21 +12,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -48,33 +34,79 @@ private val ScreenBg = Color(0xFFF4F6FB)
 private val ExpiryBg = Color(0xFFE6EAF4)
 private val ErrorRed = Color(0xFFD64545)
 
-// Turns a text into a QR image using ZXing
-private fun createQrBitmap(content: String, size: Int = 600): Bitmap {
-    val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, size, size)
-    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+private fun createQrBitmap(
+    content: String,
+    size: Int = 600
+): Bitmap {
+    require(content.isNotBlank()) {
+        "QR content cannot be empty"
+    }
+
+    val matrix = QRCodeWriter().encode(
+        content,
+        BarcodeFormat.QR_CODE,
+        size,
+        size
+    )
+
+    val bitmap = Bitmap.createBitmap(
+        size,
+        size,
+        Bitmap.Config.ARGB_8888
+    )
+
     for (x in 0 until size) {
         for (y in 0 until size) {
-            val color = if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+            val color = if (matrix[x, y]) {
+                android.graphics.Color.BLACK
+            } else {
+                android.graphics.Color.WHITE
+            }
+
             bitmap.setPixel(x, y, color)
         }
     }
+
     return bitmap
 }
 
-// Connects the ViewModel to the screen. Navigation will call this one.
 @Composable
 fun GenerateQrRoute(
-    courseName: String = "Mobile Development",
+    courseId: String,
+    courseName: String,
     lectureTitle: String = "Lecture 05",
     onBack: () -> Unit,
     viewModel: GenerateQrViewModel = viewModel()
 ) {
+    val inPreview = LocalInspectionMode.current
+
+    LaunchedEffect(courseId, courseName, lectureTitle) {
+        if (!inPreview &&
+            viewModel.qrContent.isBlank() &&
+            !viewModel.isCreating
+        ) {
+            viewModel.createSession(
+                courseId = courseId,
+                courseName = courseName,
+                lectureTitle = lectureTitle
+            )
+        }
+    }
+
     GenerateQrScreen(
         courseName = courseName,
         lectureTitle = lectureTitle,
         qrContent = viewModel.qrContent,
         secondsLeft = viewModel.secondsLeft,
-        onRegenerate = { viewModel.regenerate() },
+        isCreating = viewModel.isCreating,
+        errorMessage = viewModel.errorMessage,
+        onRegenerate = {
+            viewModel.createSession(
+                courseId = courseId,
+                courseName = courseName,
+                lectureTitle = lectureTitle
+            )
+        },
         onBack = onBack
     )
 }
@@ -86,12 +118,28 @@ fun GenerateQrScreen(
     qrContent: String,
     secondsLeft: Int,
     onRegenerate: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    isCreating: Boolean = false,
+    errorMessage: String? = null
 ) {
-    // Rebuild the QR only when its content changes
-    val qrBitmap = remember(qrContent) { createQrBitmap(qrContent) }
+    val qrBitmap = remember(qrContent) {
+        if (qrContent.isNotBlank()) {
+            createQrBitmap(qrContent)
+        } else {
+            null
+        }
+    }
+
     val expired = secondsLeft <= 0
-    val timeText = if (expired) "Expired" else "%02d:%02d".format(secondsLeft / 60, secondsLeft % 60)
+
+    val timeText = if (expired) {
+        "Expired"
+    } else {
+        "%02d:%02d".format(
+            secondsLeft / 60,
+            secondsLeft % 60
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -100,11 +148,21 @@ fun GenerateQrScreen(
             .verticalScroll(rememberScrollState())
             .padding(16.dp)
     ) {
-        // Top bar
-        Box(modifier = Modifier.fillMaxWidth()) {
-            IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Navy)
+
+        Box(
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.align(Alignment.CenterStart)
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = Navy
+                )
             }
+
             Text(
                 text = "Generate QR",
                 fontSize = 18.sp,
@@ -116,12 +174,15 @@ fun GenerateQrScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Course + QR card
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White),
-            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            colors = CardDefaults.cardColors(
+                containerColor = Color.White
+            ),
+            elevation = CardDefaults.cardElevation(
+                defaultElevation = 2.dp
+            )
         ) {
             Column(
                 modifier = Modifier
@@ -129,6 +190,7 @@ fun GenerateQrScreen(
                     .padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+
                 Text(
                     text = courseName,
                     fontSize = 20.sp,
@@ -136,30 +198,67 @@ fun GenerateQrScreen(
                     color = Navy,
                     textAlign = TextAlign.Center
                 )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
                 Text(
                     text = lectureTitle,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Navy
+                    color = Navy,
+                    textAlign = TextAlign.Center
                 )
+
                 Spacer(modifier = Modifier.height(16.dp))
-                Image(
-                    bitmap = qrBitmap.asImageBitmap(),
-                    contentDescription = "Attendance QR code",
-                    modifier = Modifier
-                        .size(250.dp)
-                        .alpha(if (expired) 0.15f else 1f)
-                )
+
+                when {
+                    qrBitmap != null -> {
+                        Image(
+                            bitmap = qrBitmap.asImageBitmap(),
+                            contentDescription = "Attendance QR code",
+                            modifier = Modifier
+                                .size(250.dp)
+                                .alpha(
+                                    if (expired) 0.15f else 1f
+                                )
+                        )
+                    }
+
+                    isCreating || errorMessage == null -> {
+                        CircularProgressIndicator(
+                            color = Navy,
+                            modifier = Modifier.size(45.dp)
+                        )
+
+                        Spacer(
+                            modifier = Modifier.height(12.dp)
+                        )
+
+                        Text(
+                            text = "Creating QR session...",
+                            color = Navy
+                        )
+                    }
+
+                    else -> {
+                        Text(
+                            text = errorMessage,
+                            color = ErrorRed,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
             }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Timer card
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = ExpiryBg)
+            colors = CardDefaults.cardColors(
+                containerColor = ExpiryBg
+            )
         ) {
             Column(
                 modifier = Modifier
@@ -167,15 +266,25 @@ fun GenerateQrScreen(
                     .padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Schedule, contentDescription = null, tint = Navy)
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Filled.Schedule,
+                        contentDescription = null,
+                        tint = Navy
+                    )
+
                     Text(
                         text = "  Expires in",
                         fontSize = 16.sp,
                         color = Navy
                     )
                 }
+
                 Spacer(modifier = Modifier.height(4.dp))
+
                 Text(
                     text = timeText,
                     fontSize = 34.sp,
@@ -185,20 +294,58 @@ fun GenerateQrScreen(
             }
         }
 
+        if (errorMessage != null) {
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = errorMessage,
+                color = ErrorRed,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Regenerate button
         Button(
             onClick = onRegenerate,
+            enabled = !isCreating,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(56.dp),
             shape = RoundedCornerShape(28.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Navy)
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Navy
+            )
         ) {
-            Icon(Icons.Filled.Refresh, contentDescription = null)
-            Text(text = "  Regenerate QR", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            if (isCreating) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(22.dp),
+                    color = Color.White,
+                    strokeWidth = 2.dp
+                )
+
+                Text(
+                    text = "  Creating...",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            } else {
+                Icon(
+                    Icons.Filled.Refresh,
+                    contentDescription = null
+                )
+
+                Text(
+                    text = "  Regenerate QR",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
+
+        Spacer(modifier = Modifier.height(20.dp))
     }
 }
 
@@ -209,18 +356,10 @@ fun GenerateQrScreenPreview() {
         GenerateQrScreen(
             courseName = "Mobile Development",
             lectureTitle = "Lecture 05",
-            qrContent = "attendify|cs312|5|token123|1999999999999",
+            qrContent = "attendify-session:preview123",
             secondsLeft = 272,
             onRegenerate = {},
             onBack = {}
         )
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-fun GenerateQrRoutePreview() {
-    MaterialTheme {
-        GenerateQrRoute(onBack = {})
     }
 }

@@ -1,6 +1,7 @@
 
 package com.example.attendify
 
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -22,195 +23,411 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
-import android.util.Log
+import com.google.firebase.firestore.ListenerRegistration
 
 private val HomeNavy = Color(0xFF10294F)
 private val HomeBackground = Color(0xFFFCFCFD)
 private val HomeGray = Color(0xFF626978)
 
+private data class CourseAttendance(
+    val courseId: String,
+    val courseName: String,
+    val totalSessions: Int = 0,
+    val attendedSessions: Set<String> = emptySet()
+)
+
 @Composable
-fun HomeScreen() {
+fun HomeScreen(
+    userRole: String,
+    onAttendanceClick: () -> Unit,
+    onScanClick: () -> Unit,
+    onReportsClick: () -> Unit,
+    onGenerateQrClick: () -> Unit,
+    onMyCoursesClick: () -> Unit,
+    onProfileClick: () -> Unit
+) {
     var selectedTab by remember { mutableIntStateOf(0) }
-    var showReports by remember { mutableStateOf(false) }
-    if (showReports) {
-        ReportsScreen(onBackClick = { showReports = false })
-        return
+
+    val isDoctor = userRole == "doctor"
+    val userId = FirebaseAuth.getInstance().currentUser?.uid
+
+    val courseStats = remember {
+        mutableStateMapOf<String, CourseAttendance>()
     }
 
-    var studentName by remember { mutableStateOf("Student") }
-    var studentId by remember { mutableStateOf("") }
-    var currentEmail by remember { mutableStateOf("") }
+    DisposableEffect(userId, isDoctor) {
 
-    LaunchedEffect(Unit) {
-        val currentUser = FirebaseAuth.getInstance().currentUser
-        currentEmail = currentUser?.email ?: "No logged-in email"
-
-        if (currentUser == null) {
-            Log.e("AttendifyHome", "No logged-in user")
+        if (userId == null || isDoctor) {
+            onDispose { }
         } else {
-            val userId = currentUser.uid
 
-            Log.d("AttendifyHome", "User UID: $userId")
+            val db = FirebaseFirestore.getInstance()
+            val registrations =
+                mutableMapOf<String, ListenerRegistration>()
 
-            FirebaseFirestore.getInstance()
-                .collection("users")
-                .document(userId)
-                .get()
-                .addOnSuccessListener { document ->
+            fun removeListeners(prefix: String) {
+                val keys = registrations.keys.filter {
+                    it.startsWith(prefix)
+                }
 
-                    Log.d("AttendifyHome", "Document exists: ${document.exists()}")
-                    Log.d("AttendifyHome", "Document data: ${document.data}")
+                keys.forEach { key ->
+                    registrations.remove(key)?.remove()
+                }
+            }
 
-                    if (document.exists()) {
-                        studentName = document.getString("fullName") ?: "Student"
-                        studentId = document.getString("studentId") ?: ""
+            val enrollmentListener =
+                db.collection("enrollments")
+                    .whereEqualTo("studentId", userId)
+                    .addSnapshotListener { enrollmentSnapshot, error ->
 
-                        Log.d("AttendifyHome", "Name: $studentName")
+                        if (error != null) {
+                            Log.e("AttendifyHome", "Enrollments error", error)
+                            return@addSnapshotListener
+                        }
+
+                        if (enrollmentSnapshot == null) {
+                            return@addSnapshotListener
+                        }
+
+                        val enrolledCourses =
+                            enrollmentSnapshot.documents.mapNotNull { document ->
+
+                                val courseId = document.getString("courseId")
+                                val courseName = document.getString("courseName")
+
+                                if (
+                                    courseId.isNullOrBlank() ||
+                                    courseName.isNullOrBlank()
+                                ) {
+                                    null
+                                } else {
+                                    CourseAttendance(
+                                        courseId = courseId,
+                                        courseName = courseName
+                                    )
+                                }
+                            }
+
+                        val currentCourseIds =
+                            enrolledCourses.map { it.courseId }.toSet()
+
+                        val oldCourseKeys =
+                            registrations.keys.filter {
+                                it.startsWith("sessions:")
+                            }
+
+                        oldCourseKeys.forEach { key ->
+                            val oldCourseId = key.removePrefix("sessions:")
+
+                            if (oldCourseId !in currentCourseIds) {
+                                removeListeners("sessions:$oldCourseId")
+                                removeListeners("attendance:$oldCourseId:")
+                                courseStats.remove(oldCourseId)
+                            }
+                        }
+
+                        enrolledCourses.forEach { course ->
+
+                            courseStats[course.courseId] =
+                                courseStats[course.courseId]?.copy(
+                                    courseName = course.courseName
+                                ) ?: course
+
+                            val sessionListenerKey =
+                                "sessions:${course.courseId}"
+
+                            if (registrations.containsKey(sessionListenerKey)) {
+                                return@forEach
+                            }
+
+                            val sessionListener =
+                                db.collection("sessions")
+                                    .whereEqualTo("courseId", course.courseId)
+                                    .addSnapshotListener { sessionsSnapshot, sessionsError ->
+
+                                        if (sessionsError != null) {
+                                            Log.e(
+                                                "AttendifyHome",
+                                                "Sessions error",
+                                                sessionsError
+                                            )
+                                            return@addSnapshotListener
+                                        }
+
+                                        if (sessionsSnapshot == null) {
+                                            return@addSnapshotListener
+                                        }
+
+                                        val sessions = sessionsSnapshot.documents
+
+                                        courseStats[course.courseId] =
+                                            CourseAttendance(
+                                                courseId = course.courseId,
+                                                courseName = course.courseName,
+                                                totalSessions = sessions.size,
+                                                attendedSessions = emptySet()
+                                            )
+
+                                        removeListeners(
+                                            "attendance:${course.courseId}:"
+                                        )
+
+                                        sessions.forEach { session ->
+
+                                            val attendanceKey =
+                                                "attendance:${course.courseId}:${session.id}"
+
+                                            val attendanceListener =
+                                                session.reference
+                                                    .collection("attendance")
+                                                    .document(userId)
+                                                    .addSnapshotListener { attendanceDocument, attendanceError ->
+
+                                                        if (attendanceError != null) {
+                                                            Log.e(
+                                                                "AttendifyHome",
+                                                                "Attendance error",
+                                                                attendanceError
+                                                            )
+                                                            return@addSnapshotListener
+                                                        }
+
+                                                        val currentStats =
+                                                            courseStats[course.courseId]
+                                                                ?: return@addSnapshotListener
+
+                                                        val attended =
+                                                            attendanceDocument?.exists() == true &&
+                                                                    attendanceDocument.getString("status") == "present"
+
+                                                        val updatedSet =
+                                                            currentStats.attendedSessions.toMutableSet()
+
+                                                        if (attended) {
+                                                            updatedSet.add(session.id)
+                                                        } else {
+                                                            updatedSet.remove(session.id)
+                                                        }
+
+                                                        courseStats[course.courseId] =
+                                                            currentStats.copy(
+                                                                attendedSessions = updatedSet
+                                                            )
+                                                    }
+
+                                            registrations[attendanceKey] =
+                                                attendanceListener
+                                        }
+                                    }
+
+                            registrations[sessionListenerKey] = sessionListener
+                        }
                     }
+
+            registrations["enrollments"] = enrollmentListener
+
+            onDispose {
+                registrations.values.forEach {
+                    it.remove()
                 }
-                .addOnFailureListener { error ->
-                    Log.e("AttendifyHome", "Firestore error", error)
-                }
+                registrations.clear()
+                courseStats.clear()
+            }
         }
     }
+
+    val subjects = courseStats.values.toList()
+
+    val totalLectures = subjects.sumOf {
+        it.totalSessions
+    }
+
+    val attendedLectures = subjects.sumOf {
+        it.attendedSessions.size
+    }
+
+    val attendancePercentage =
+        if (totalLectures > 0) {
+            attendedLectures * 100 / totalLectures
+        } else {
+            0
+        }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(HomeBackground)
     ) {
+
         Column(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 22.dp)
         ) {
+
             Spacer(modifier = Modifier.height(28.dp))
-
-            Text(
-                text = "Hello, $studentName!",
-                fontSize = 35.sp,
-                fontWeight = FontWeight.Bold,
-                color = HomeNavy
-            )
-            Text(
-                text = "Login Email: $currentEmail",
-                fontSize = 14.sp,
-                color = HomeGray
-            )
-
-            Spacer(modifier = Modifier.height(6.dp))
 
             Text(
                 text = "Welcome back to Attendify",
-                fontSize = 24.sp,
-                color = HomeGray
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                color = HomeNavy
             )
-            if (studentId.isNotBlank()) {
-                Spacer(modifier = Modifier.height(6.dp))
+
+            if (!isDoctor) {
+
+                Spacer(modifier = Modifier.height(26.dp))
 
                 Text(
-                    text = "Student ID: $studentId",
-                    fontSize = 14.sp,
-                    color = HomeGray
+                    text = "Your Attendance",
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = HomeNavy
                 )
-            }
 
-            Spacer(modifier = Modifier.height(26.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-            Text(
-                text = "Your Attendance",
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Bold,
-                color = HomeNavy
-            )
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = HomeNavy
-                )
-            ) {
-                Column(
-                    modifier = Modifier.padding(22.dp)
-                ) {
-                    Text(
-                        text = "Overall Attendance",
-                        color = Color.White.copy(alpha = 0.8f),
-                        fontSize = 14.sp
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = HomeNavy
                     )
+                ) {
 
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Row(
-                        verticalAlignment = Alignment.Bottom
+                    Column(
+                        modifier = Modifier.padding(22.dp)
                     ) {
+
                         Text(
-                            text = "85%",
-                            color = Color.White,
-                            fontSize = 38.sp,
-                            fontWeight = FontWeight.Bold
+                            text = "Overall Attendance",
+                            color = Color.White.copy(alpha = 0.8f),
+                            fontSize = 14.sp
                         )
 
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
 
-                        Text(
-                            text = "Good progress!",
-                            color = Color.White.copy(alpha = 0.8f),
-                            fontSize = 13.sp,
-                            modifier = Modifier.padding(bottom = 7.dp)
+                        Row(
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+
+                            Text(
+                                text = "$attendancePercentage%",
+                                color = Color.White,
+                                fontSize = 38.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            Spacer(modifier = Modifier.width(8.dp))
+
+                            Text(
+                                text = "$attendedLectures of $totalLectures lectures attended",
+                                color = Color.White.copy(alpha = 0.8f),
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(bottom = 7.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        LinearProgressIndicator(
+                            progress = {
+                                attendancePercentage / 100f
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(9.dp),
+                            color = Color.White,
+                            trackColor = Color.White.copy(alpha = 0.25f)
                         )
                     }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    LinearProgressIndicator(
-                        progress = { 0.85f },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(9.dp),
-                        color = Color.White,
-                        trackColor = Color.White.copy(alpha = 0.25f)
-                    )
                 }
+
+                Spacer(modifier = Modifier.height(28.dp))
             }
 
-            Spacer(modifier = Modifier.height(28.dp))
+            if (isDoctor) {
 
-            Text(
-                text = "My Subjects",
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Bold,
-                color = HomeNavy
-            )
+                Button(
+                    onClick = onGenerateQrClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    shape = RoundedCornerShape(25.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HomeNavy,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text(
+                        text = "Generate QR Code",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            } else {
 
-            SubjectCard(
-                subject = "Mobile Application Development",
-                attendance = "90%",
-                details = "18 of 20 lectures attended"
-            )
+                Button(
+                    onClick = onScanClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    shape = RoundedCornerShape(25.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HomeNavy,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text(
+                        text = "Scan QR Code",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
 
-            SubjectCard(
-                subject = "Software Engineering",
-                attendance = "85%",
-                details = "17 of 20 lectures attended"
-            )
+                Spacer(modifier = Modifier.height(28.dp))
 
-            SubjectCard(
-                subject = "Computer Architecture",
-                attendance = "80%",
-                details = "16 of 20 lectures attended"
-            )
+                Text(
+                    text = "My Subjects",
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = HomeNavy
+                )
 
-            SubjectCard(
-                subject = "Algorithm Analysis",
-                attendance = "75%",
-                details = "15 of 20 lectures attended"
-            )
+                Spacer(modifier = Modifier.height(14.dp))
+
+                if (subjects.isEmpty()) {
+
+                    Text(
+                        text = "No enrolled subjects yet.",
+                        fontSize = 14.sp,
+                        color = HomeGray
+                    )
+
+                } else {
+
+                    subjects.forEach { course ->
+
+                        val attended = course.attendedSessions.size
+                        val total = course.totalSessions
+
+                        val percentage =
+                            if (total > 0) {
+                                attended * 100 / total
+                            } else {
+                                0
+                            }
+
+                        SubjectCard(
+                            subject = course.courseName,
+                            attendance = "$percentage%",
+                            details = "$attended of $total lectures attended"
+                        )
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(20.dp))
         }
@@ -218,52 +435,93 @@ fun HomeScreen() {
         NavigationBar(
             containerColor = Color.White
         ) {
+
             NavigationBarItem(
                 selected = selectedTab == 0,
-                onClick = { selectedTab = 0 },
-                icon = {
-                    Icon(Icons.Default.Home, contentDescription = "Home")
+                onClick = {
+                    selectedTab = 0
                 },
-                label = { Text("Home") },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = HomeNavy,
-                    selectedTextColor = HomeNavy,
-                    indicatorColor = Color(0xFFE9EDF5)
-                )
+                icon = {
+                    Icon(
+                        Icons.Default.Home,
+                        contentDescription = "Home"
+                    )
+                },
+                label = {
+                    Text("Home")
+                }
             )
 
             NavigationBarItem(
                 selected = selectedTab == 1,
-                onClick = { selectedTab = 1 },
-                icon = {
-                    Icon(Icons.Default.MenuBook, contentDescription = "Subjects")
+                onClick = {
+                    selectedTab = 1
+                    onMyCoursesClick()
                 },
-                label = { Text("Subjects") }
+                icon = {
+                    Icon(
+                        Icons.Default.MenuBook,
+                        contentDescription = "Subjects"
+                    )
+                },
+                label = {
+                    Text("Subjects")
+                }
             )
 
-            NavigationBarItem(
-                selected = selectedTab == 2,
-                onClick = { selectedTab = 2 },
-                icon = {
-                    Icon(Icons.Default.Schedule, contentDescription = "Attendance")
-                },
-                label = { Text("Attendance") }
-            )
+            if (isDoctor) {
+
+                NavigationBarItem(
+                    selected = selectedTab == 2,
+                    onClick = {
+                        selectedTab = 2
+                        onAttendanceClick()
+                    },
+                    icon = {
+                        Icon(
+                            Icons.Default.Schedule,
+                            contentDescription = "Attendance"
+                        )
+                    },
+                    label = {
+                        Text("Attendance")
+                    }
+                )
+            }
 
             NavigationBarItem(
                 selected = selectedTab == 3,
-                onClick = { selectedTab = 3 },
-                icon = {
-                    Icon(Icons.Default.Person, contentDescription = "Profile")
+                onClick = {
+                    selectedTab = 3
+                    onProfileClick()
                 },
-                label = { Text("Profile") }
+                icon = {
+                    Icon(
+                        Icons.Default.Person,
+                        contentDescription = "Profile"
+                    )
+                },
+                label = {
+                    Text("Profile")
+                }
             )
-            NavigationBarItem(
-                selected = false,
-                onClick = { showReports = true },
-                icon = { Text("📊") },
-                label = { Text("Reports") }
-            )
+
+            if (isDoctor) {
+
+                NavigationBarItem(
+                    selected = selectedTab == 4,
+                    onClick = {
+                        selectedTab = 4
+                        onReportsClick()
+                    },
+                    icon = {
+                        Text("📊")
+                    },
+                    label = {
+                        Text("Reports")
+                    }
+                )
+            }
         }
     }
 }
@@ -286,12 +544,14 @@ fun SubjectCard(
             defaultElevation = 2.dp
         )
     ) {
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+
             Box(
                 modifier = Modifier
                     .size(45.dp)
@@ -313,6 +573,7 @@ fun SubjectCard(
             Column(
                 modifier = Modifier.weight(1f)
             ) {
+
                 Text(
                     text = subject,
                     fontSize = 14.sp,

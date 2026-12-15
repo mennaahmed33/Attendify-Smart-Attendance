@@ -9,7 +9,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
@@ -20,23 +19,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 data class StudentAttendance(
     val studentId: String,
     val name: String,
-    val present: Boolean
+    val present: Boolean,
+    val recordedAt: String = ""
 )
 
-// Colors from the design system
 private val Navy = Color(0xFF0F1F4B)
 private val ScreenBg = Color(0xFFF4F6FB)
 private val Green = Color(0xFF2E9E6B)
 private val LightGreen = Color(0xFFE3F5EC)
-private val Red = Color(0xFFD64545)
-private val LightRed = Color(0xFFFCE8E8)
 private val Avatar = Color(0xFFDDE3F3)
 
 @Composable
@@ -46,12 +42,14 @@ fun AttendanceListScreen(
     students: List<StudentAttendance>,
     onBack: () -> Unit
 ) {
-    // Local UI state for the search field
     var query by remember { mutableStateOf("") }
 
-    val filtered = students.filter { it.name.contains(query.trim(), ignoreCase = true) }
+    val filtered = students.filter {
+        it.name.contains(query.trim(), ignoreCase = true) ||
+                it.studentId.contains(query.trim(), ignoreCase = true)
+    }
+
     val presentCount = students.count { it.present }
-    val absentCount = students.size - presentCount
 
     Column(
         modifier = Modifier
@@ -59,9 +57,11 @@ fun AttendanceListScreen(
             .background(ScreenBg)
             .padding(16.dp)
     ) {
-        // Header: back arrow + centered title
         Box(modifier = Modifier.fillMaxWidth()) {
-            IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.align(Alignment.CenterStart)
+            ) {
                 Icon(
                     Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                     contentDescription = "Back",
@@ -69,6 +69,7 @@ fun AttendanceListScreen(
                     modifier = Modifier.size(32.dp)
                 )
             }
+
             Text(
                 "Attendance List",
                 color = Navy,
@@ -80,39 +81,54 @@ fun AttendanceListScreen(
 
         Spacer(Modifier.height(12.dp))
 
-        // Course card
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White),
-            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            colors = CardDefaults.cardColors(containerColor = Color.White)
         ) {
-            Text(
-                "$courseName\n$lectureTitle",
-                color = Navy,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(16.dp)
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    courseName,
+                    color = Navy,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(Modifier.height(5.dp))
+
+                Text(
+                    lectureTitle,
+                    color = Color.Gray,
+                    fontSize = 14.sp
+                )
+            }
         }
 
         Spacer(Modifier.height(12.dp))
 
-        // Present / Absent summary
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            SummaryCard(Icons.Filled.CheckCircle, presentCount, "Present",
-                Green, LightGreen, Modifier.weight(1f))
-            SummaryCard(Icons.Filled.Cancel, absentCount, "Absent",
-                Red, LightRed, Modifier.weight(1f))
-        }
+        SummaryCard(
+            icon = Icons.Filled.CheckCircle,
+            count = presentCount,
+            label = "Present Students",
+            color = Green,
+            background = LightGreen,
+            modifier = Modifier.fillMaxWidth()
+        )
 
         Spacer(Modifier.height(12.dp))
 
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = { Text("Search student...") },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            placeholder = { Text("Search by name or student ID...") },
+            leadingIcon = {
+                Icon(Icons.Filled.Search, contentDescription = null)
+            },
             singleLine = true,
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
@@ -120,11 +136,30 @@ fun AttendanceListScreen(
 
         Spacer(Modifier.height(8.dp))
 
-        // Student list takes the remaining space
-        LazyColumn(modifier = Modifier.weight(1f)) {
-            items(filtered, key = { it.studentId }) { student ->
-                StudentRow(student)
-                HorizontalDivider(color = Avatar)
+        if (filtered.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    if (students.isEmpty())
+                        "No students have registered attendance yet."
+                    else
+                        "No matching students found.",
+                    color = Color.Gray,
+                    textAlign = TextAlign.Center
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f)
+            ) {
+                items(filtered, key = { it.studentId }) { student ->
+                    StudentRow(student)
+                    HorizontalDivider(color = Avatar)
+                }
             }
         }
     }
@@ -145,14 +180,28 @@ private fun SummaryCard(
         colors = CardDefaults.cardColors(containerColor = background)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(32.dp))
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(32.dp)
+            )
+
             Spacer(Modifier.width(12.dp))
+
             Column {
-                Text("$count", color = Navy, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "$count",
+                    color = Navy,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold
+                )
                 Text(label, color = Navy, fontSize = 13.sp)
             }
         }
@@ -161,57 +210,63 @@ private fun SummaryCard(
 
 @Composable
 private fun StudentRow(student: StudentAttendance) {
-    // First letters of the first two words
     val initials = student.name.trim()
         .split(Regex("\\s+"))
         .take(2)
         .joinToString("") { it.take(1).uppercase() }
 
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            modifier = Modifier.size(40.dp).background(Avatar, CircleShape),
+            modifier = Modifier
+                .size(42.dp)
+                .background(Avatar, CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Text(initials, color = Navy, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text(
+                initials,
+                color = Navy,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp
+            )
         }
-        Spacer(Modifier.width(12.dp))
-        Text(student.name, color = Navy, modifier = Modifier.weight(1f))
 
-        // Status badge
+        Spacer(Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                student.name,
+                color = Navy,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            Text(
+                "ID: ${student.studentId}",
+                color = Color.Gray,
+                fontSize = 12.sp
+            )
+
+            if (student.recordedAt.isNotBlank()) {
+                Text(
+                    student.recordedAt,
+                    color = Color.Gray,
+                    fontSize = 11.sp
+                )
+            }
+        }
+
         Text(
-            text = if (student.present) "Present" else "Absent",
-            color = if (student.present) Green else Red,
-            fontSize = 13.sp,
+            "Present",
+            color = Green,
+            fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier
-                .background(if (student.present) LightGreen else LightRed, CircleShape)
-                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .background(LightGreen, CircleShape)
+                .padding(horizontal = 12.dp, vertical = 5.dp)
         )
     }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun AttendanceListPreview() {
-    val names = listOf(
-        "Sarah Ahmed", "Mohamed Khaled", "Nour Saber",
-        "Ali Ahmed", "Mariam Ali", "Omar Mohamed"
-    )
-    // 32 fake students: 28 present, 4 absent
-    val students = List(32) { i ->
-        StudentAttendance(
-            studentId = "$i",
-            name = names.getOrElse(i) { "Student ${i + 1}" },
-            present = i !in listOf(3, 5, 10, 20)
-        )
-    }
-    AttendanceListScreen(
-        courseName = "Mobile Development",
-        lectureTitle = "Lecture 05 - Apr 24, 2025",
-        students = students,
-        onBack = {}
-    )
 }
