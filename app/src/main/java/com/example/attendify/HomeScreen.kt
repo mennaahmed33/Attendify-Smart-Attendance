@@ -36,16 +36,17 @@ private data class CourseAttendance(
     val attendedSessions: Set<String> = emptySet()
 )
 
+
 @Composable
 fun HomeScreen(
     userRole: String,
     onAttendanceClick: () -> Unit,
     onScanClick: () -> Unit,
-    onReportsClick: () -> Unit,
     onGenerateQrClick: () -> Unit,
     onMyCoursesClick: () -> Unit,
     onProfileClick: () -> Unit
 ) {
+
     var selectedTab by remember { mutableIntStateOf(0) }
 
     val isDoctor = userRole == "doctor"
@@ -76,7 +77,9 @@ fun HomeScreen(
             }
 
             val enrollmentListener =
-                db.collection("enrollments")
+                db.
+
+                collection("enrollments")
                     .whereEqualTo("studentId", userId)
                     .addSnapshotListener { enrollmentSnapshot, error ->
 
@@ -158,7 +161,13 @@ fun HomeScreen(
                                             return@addSnapshotListener
                                         }
 
-                                        val sessions = sessionsSnapshot.documents
+                                        val sessions = sessionsSnapshot.documents.filter { session ->
+                                            session.getBoolean("lectureCompleted") == true ||
+                                                    session.getTimestamp("endedAt") != null
+                                        }
+                                        Log.d("AttendifyHome", "Course ID: ${course.courseId}")
+                                        Log.d("AttendifyHome", "All Sessions: ${sessionsSnapshot.size()}")
+                                        Log.d("AttendifyHome", "Completed Sessions: ${sessions.size}")
 
                                         courseStats[course.courseId] =
                                             CourseAttendance(
@@ -506,22 +515,7 @@ fun HomeScreen(
                 }
             )
 
-            if (isDoctor) {
 
-                NavigationBarItem(
-                    selected = selectedTab == 4,
-                    onClick = {
-                        selectedTab = 4
-                        onReportsClick()
-                    },
-                    icon = {
-                        Text("📊")
-                    },
-                    label = {
-                        Text("Reports")
-                    }
-                )
-            }
         }
     }
 }

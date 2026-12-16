@@ -27,7 +27,8 @@ private val ProfileBackground = Color(0xFFFCFCFD)
 
 @Composable
 fun ProfileScreen(
-    onBackClick: () -> Unit
+    onBackClick: () -> Unit,
+    onLogoutClick: () -> Unit
 ) {
     val user = FirebaseAuth.getInstance().currentUser
     val userId = user?.uid
@@ -37,12 +38,15 @@ fun ProfileScreen(
         mutableStateOf(user?.email ?: "Not available")
     }
     var studentId by remember { mutableStateOf("Loading...") }
+    var accountRole by remember { mutableStateOf("Loading...") }
     var isLoading by remember { mutableStateOf(true) }
+    var showLogoutDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(userId) {
         if (userId == null) {
             fullName = "Not available"
             studentId = "Not available"
+            accountRole = "Account"
             isLoading = false
             return@LaunchedEffect
         }
@@ -58,9 +62,17 @@ fun ProfileScreen(
 
                     studentId =
                         document.getString("studentId") ?: "Not available"
+
+                    accountRole = when (document.getString("role")) {
+                        "student" -> "Student Account"
+                        "doctor" -> "Doctor Account"
+                        "admin" -> "Admin Account"
+                        else -> "Account"
+                    }
                 } else {
                     fullName = "Not available"
                     studentId = "Not available"
+                    accountRole = "Account"
                 }
 
                 isLoading = false
@@ -68,6 +80,7 @@ fun ProfileScreen(
             .addOnFailureListener {
                 fullName = "Could not load name"
                 studentId = "Could not load ID"
+                accountRole = "Account"
                 isLoading = false
             }
     }
@@ -138,7 +151,7 @@ fun ProfileScreen(
             )
 
             Text(
-                text = "Student Account",
+                text = accountRole,
                 fontSize = 14.sp,
                 color = ProfileGray
             )
@@ -184,7 +197,70 @@ fun ProfileScreen(
                     )
                 }
             )
+
+            Spacer(modifier = Modifier.height(30.dp))
+
+            Button(
+                onClick = { showLogoutDialog = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFD94343),
+                    contentColor = Color.White
+                )
+            ) {
+                Text(
+                    text = "Logout",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
+    }
+
+    if (showLogoutDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showLogoutDialog = false
+            },
+            title = {
+                Text(
+                    text = "Logout",
+                    color = ProfileNavy,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text("Are you sure you want to logout?")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showLogoutDialog = false
+                        onLogoutClick()
+                    }
+                ) {
+                    Text(
+                        "Yes, Logout",
+                        color = Color(0xFFD94343)
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showLogoutDialog = false
+                    }
+                ) {
+                    Text(
+                        "Cancel",
+                        color = ProfileNavy
+                    )
+                }
+            }
+        )
     }
 }
 

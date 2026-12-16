@@ -33,6 +33,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FieldValue
 
+
 private val Navy = Color(0xFF10294F)
 private val Background = Color(0xFFFCFCFD)
 private val GrayText = Color(0xFF626978)
@@ -45,7 +46,13 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             AttendifyTheme {
+                var selectedAttendanceCourseId by remember {
+                    mutableStateOf("")
+                }
 
+                var selectedAttendanceCourseName by remember {
+                    mutableStateOf("")
+                }
                 var currentScreen by remember {
                     mutableStateOf("login")
                 }
@@ -73,7 +80,16 @@ class MainActivity : ComponentActivity() {
                     "profile" -> {
                         ProfileScreen(
                             onBackClick = {
-                                currentScreen = "home"
+                                currentScreen = if (currentRole == "doctor") {
+                                    "doctorHome"
+                                } else {
+                                    "home"
+                                }
+                            },
+                            onLogoutClick = {
+                                FirebaseAuth.getInstance().signOut()
+                                currentRole = "student"
+                                currentScreen = "login"
                             }
                         )
                     }
@@ -149,6 +165,7 @@ class MainActivity : ComponentActivity() {
                                                     if (document.exists()) {
 
                                                         currentRole =
+
                                                             document.getString("role")
                                                                 ?: "student"
 
@@ -157,14 +174,11 @@ class MainActivity : ComponentActivity() {
                                                             "Login successful - ${currentRole.uppercase()}",
                                                             Toast.LENGTH_SHORT
                                                         ).show()
-
-                                                        currentScreen =
-                                                            if (currentRole == "admin") {
-                                                                "adminDashboard"
-                                                            } else {
-                                                                "home"
-                                                            }
-
+                                                        currentScreen = when (currentRole) {
+                                                            "admin" -> "adminDashboard"
+                                                            "doctor" -> "doctorHome"
+                                                            else -> "home"
+                                                        }
                                                     } else {
 
                                                         Toast.makeText(
@@ -422,6 +436,35 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+
+// DOCTOR HOME
+                    "doctorHome" -> {
+                        if (currentRole == "doctor") {
+                            DoctorHomeRoute(
+                                onCourseClick = { course ->
+                                    selectedAttendanceCourseId = course.id
+                                    selectedAttendanceCourseName = course.name
+                                    currentScreen = "attendance"
+                                },
+                                onCreateSession = {
+                                    currentScreen = "generateQr"
+                                },
+                                onHomeClick = {
+                                    currentScreen = "doctorHome"
+                                },
+                                onAttendanceClick = {
+                                    currentScreen = "attendance"
+                                },
+                                onProfileClick = {
+                                    currentScreen = "profile"
+                                }
+                            )
+                        } else {
+                            AccessDeniedScreen {
+                                currentScreen = "login"
+                            }
+                        }
+                    }
                     // HOME
                     "home" -> {
 
@@ -434,10 +477,6 @@ class MainActivity : ComponentActivity() {
 
                             onScanClick = {
                                 currentScreen = "scanner"
-                            },
-
-                            onReportsClick = {
-                                currentScreen = "reports"
                             },
 
                             onGenerateQrClick = {
@@ -461,7 +500,7 @@ class MainActivity : ComponentActivity() {
 
                             AttendanceRoute(
                                 onBack = {
-                                    currentScreen = "home"
+                                    currentScreen = "doctorHome"
                                 }
                             )
 
@@ -701,7 +740,7 @@ class MainActivity : ComponentActivity() {
                                     currentScreen = "generateQrSession"
                                 },
                                 onBack = {
-                                    currentScreen = "home"
+                                    currentScreen = "doctorHome"
                                 }
                             )
                         } else {
@@ -718,7 +757,7 @@ class MainActivity : ComponentActivity() {
                             GenerateQrRoute(
                                 courseId = selectedQrCourseId,
                                 courseName = selectedQrCourseName,
-                                lectureTitle = "Lecture 05",
+
                                 onBack = {
                                     currentScreen = "generateQr"
                                 }
@@ -731,24 +770,7 @@ class MainActivity : ComponentActivity() {
                     }
 
 
-                    // REPORTS
-                    "reports" -> {
 
-                        if (currentRole == "doctor") {
-
-                            ReportsScreen(
-                                onBackClick = {
-                                    currentScreen = "home"
-                                }
-                            )
-
-                        } else {
-
-                            AccessDeniedScreen {
-                                currentScreen = "home"
-                            }
-                        }
-                    }
                 }
             }
         }

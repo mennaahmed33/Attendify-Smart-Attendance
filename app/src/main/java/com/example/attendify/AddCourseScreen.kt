@@ -28,6 +28,7 @@ fun AddCourseScreen(onBackClick: () -> Unit) {
     val db = remember { FirebaseFirestore.getInstance() }
 
     var courseName by remember { mutableStateOf("") }
+    var totalLectures by remember { mutableStateOf("") }
     var teachers by remember { mutableStateOf<List<TeacherOption>>(emptyList()) }
     var selectedTeacher by remember { mutableStateOf<TeacherOption?>(null) }
     var expanded by remember { mutableStateOf(false) }
@@ -97,6 +98,28 @@ fun AddCourseScreen(onBackClick: () -> Unit) {
             onValueChange = { courseName = it },
             modifier = Modifier.fillMaxWidth(),
             placeholder = { Text("Enter course name") },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp)
+        )
+
+        Spacer(Modifier.height(20.dp))
+        Text(
+            "Total Lectures",
+            fontWeight = FontWeight.SemiBold,
+            color = CourseNavy
+        )
+
+        Spacer(Modifier.height(8.dp))
+
+        OutlinedTextField(
+            value = totalLectures,
+            onValueChange = { value ->
+                if (value.all { it.isDigit() }) {
+                    totalLectures = value
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Enter total lectures") },
             singleLine = true,
             shape = RoundedCornerShape(12.dp)
         )
@@ -177,6 +200,9 @@ fun AddCourseScreen(onBackClick: () -> Unit) {
                 if (courseName.isBlank()) {
                     message = "Please enter the course name."
                     isError = true
+                } else if (totalLectures.isBlank() || totalLectures.toIntOrNull() == null || totalLectures.toInt() <= 0) {
+                    message = "Please enter a valid number of lectures."
+                    isError = true
                 } else if (selectedTeacher == null) {
                     message = "Please select a teacher."
                     isError = true
@@ -186,6 +212,8 @@ fun AddCourseScreen(onBackClick: () -> Unit) {
 
                     val courseData = hashMapOf(
                         "courseName" to courseName.trim(),
+                        "totalLectures" to totalLectures.toInt(),
+                        "completedLectures" to 0,
                         "teacherId" to selectedTeacher!!.id,
                         "teacherName" to selectedTeacher!!.name,
                         "createdAt" to FieldValue.serverTimestamp()

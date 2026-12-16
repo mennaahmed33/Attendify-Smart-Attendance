@@ -81,7 +81,8 @@ fun GenerateQrRoute(
     val inPreview = LocalInspectionMode.current
 
     LaunchedEffect(courseId, courseName, lectureTitle) {
-        if (!inPreview &&
+        if (
+            !inPreview &&
             viewModel.qrContent.isBlank() &&
             !viewModel.isCreating
         ) {
@@ -99,12 +100,18 @@ fun GenerateQrRoute(
         qrContent = viewModel.qrContent,
         secondsLeft = viewModel.secondsLeft,
         isCreating = viewModel.isCreating,
+        isEnding = viewModel.isEnding,
         errorMessage = viewModel.errorMessage,
         onRegenerate = {
             viewModel.createSession(
                 courseId = courseId,
                 courseName = courseName,
                 lectureTitle = lectureTitle
+            )
+        },
+        onEndLecture = {
+            viewModel.endLecture(
+                onSuccess = onBack
             )
         },
         onBack = onBack
@@ -119,7 +126,9 @@ fun GenerateQrScreen(
     secondsLeft: Int,
     onRegenerate: () -> Unit,
     onBack: () -> Unit,
+    onEndLecture: () -> Unit = {},
     isCreating: Boolean = false,
+    isEnding: Boolean = false,
     errorMessage: String? = null
 ) {
     val qrBitmap = remember(qrContent) {
@@ -310,7 +319,7 @@ fun GenerateQrScreen(
 
         Button(
             onClick = onRegenerate,
-            enabled = !isCreating,
+            enabled = !isCreating && !isEnding,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(56.dp),
@@ -345,6 +354,43 @@ fun GenerateQrScreen(
             }
         }
 
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Button(
+            onClick = onEndLecture,
+            enabled = qrContent.isNotBlank() &&
+                    !isCreating &&
+                    !isEnding,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp),
+            shape = RoundedCornerShape(28.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = ErrorRed,
+                disabledContainerColor = Color.Gray
+            )
+        ) {
+            if (isEnding) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(22.dp),
+                    color = Color.White,
+                    strokeWidth = 2.dp
+                )
+
+                Text(
+                    text = "  Ending Lecture...",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            } else {
+                Text(
+                    text = "End Lecture",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
         Spacer(modifier = Modifier.height(20.dp))
     }
 }
@@ -359,6 +405,7 @@ fun GenerateQrScreenPreview() {
             qrContent = "attendify-session:preview123",
             secondsLeft = 272,
             onRegenerate = {},
+            onEndLecture = {},
             onBack = {}
         )
     }
