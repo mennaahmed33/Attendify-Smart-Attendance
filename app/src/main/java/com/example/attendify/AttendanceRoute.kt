@@ -20,6 +20,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import java.text.SimpleDateFormat
 import java.util.Locale
+import android.util.Log
 
 data class CourseAttendanceGroup(
     val sessionId: String,
@@ -74,6 +75,7 @@ fun AttendanceRoute(
 
                     db.collection("sessions")
                         .whereEqualTo("courseId", courseId)
+                        .whereEqualTo("createdBy", doctorUid)
                         .get()
                         .addOnSuccessListener { sessionsSnapshot ->
 
@@ -140,8 +142,12 @@ fun AttendanceRoute(
                                             isLoading = false
                                         }
                                     }
-                                    .addOnFailureListener {
-                                        remainingAttendanceQueries--
+                                    .addOnFailureListener { error ->
+                                        Log.e("AttendanceRoute", "Failed to load sessions", error)
+
+                                        errorMessage = error.localizedMessage ?: "Failed to load sessions."
+
+                                        remainingCourses--
 
                                         if (
                                             remainingCourses == 0 &&
@@ -159,8 +165,13 @@ fun AttendanceRoute(
                                 isLoading = false
                             }
                         }
-                        .addOnFailureListener {
-                            remainingCourses--
+                        .addOnFailureListener { error ->
+                            Log.e("AttendanceRoute", "Failed to load attendance records", error)
+
+                            errorMessage = error.localizedMessage
+                                ?: "Failed to load attendance records."
+
+                            remainingAttendanceQueries--
 
                             if (
                                 remainingCourses == 0 &&
@@ -171,8 +182,9 @@ fun AttendanceRoute(
                         }
                 }
             }
-            .addOnFailureListener {
-                errorMessage = "Failed to load attendance."
+            .addOnFailureListener { error ->
+                Log.e("AttendanceRoute", "Failed to load courses", error)
+                errorMessage = error.localizedMessage ?: "Failed to load courses."
                 isLoading = false
             }
     }

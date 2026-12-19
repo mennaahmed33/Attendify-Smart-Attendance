@@ -187,7 +187,7 @@ fun ProfileScreen(
             Spacer(modifier = Modifier.height(15.dp))
 
             ProfileInfoCard(
-                title = "Student ID",
+                title = "ID",
                 value = studentId,
                 icon = {
                     Icon(

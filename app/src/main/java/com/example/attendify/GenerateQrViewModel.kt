@@ -36,6 +36,8 @@ class GenerateQrViewModel : ViewModel() {
     var errorMessage by mutableStateOf<String?>(null)
         private set
 
+    var currentLectureTitle by mutableStateOf("")
+        private set
     private var selectedCourseId: String = ""
     private var timerJob: Job? = null
 

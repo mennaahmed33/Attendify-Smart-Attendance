@@ -74,7 +74,7 @@ private fun createQrBitmap(
 fun GenerateQrRoute(
     courseId: String,
     courseName: String,
-    lectureTitle: String = "Lecture 05",
+    lectureTitle: String = "",
     onBack: () -> Unit,
     viewModel: GenerateQrViewModel = viewModel()
 ) {
@@ -96,7 +96,7 @@ fun GenerateQrRoute(
 
     GenerateQrScreen(
         courseName = courseName,
-        lectureTitle = lectureTitle,
+        lectureTitle = viewModel.currentLectureTitle,
         qrContent = viewModel.qrContent,
         secondsLeft = viewModel.secondsLeft,
         isCreating = viewModel.isCreating,
