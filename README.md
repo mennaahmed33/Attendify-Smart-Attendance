@@ -56,3 +56,22 @@ Attendify is an Android application designed to make student attendance tracking
 ## Project Purpose
 
 Attendify was developed as a Mobile Application Development project to apply Android development concepts and Firebase integration in a practical attendance management system.
+## Screenshots
+
+### Login Screen
+![Login Screen](screenshots/login.png)
+
+### Student Home Screen
+![Student Home Screen](screenshots/student-home.png)
+
+### Profile Screen
+![Profile Screen](screenshots/profile.png)
+
+### Admin Dashboard
+![Admin Dashboard](screenshots/admin-dashboard.png)
+
+### Attendance Screen
+![Attendance Screen](screenshots/attendance.png)
+
+### Doctor Home Screen
+![Doctor Home Screen](screenshots/doctor-home.png)
